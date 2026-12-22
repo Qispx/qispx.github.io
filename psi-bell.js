@@ -88,7 +88,7 @@
       for (let k = 0; k < times.length; k += 2) {
         const s = times[k], e = times[k + 1];
         if (!Number.isFinite(s) || !Number.isFinite(e) || s < 0 || e > 1440 || e <= s) { warnings.push(`${name}: period ${k / 2 + 1} has unusable times and was skipped.`); continue; }
-        periods.push({ name: title[k] || head[k / 2] || `Block ${k / 2 + 1}`, start: hm(s), end: hm(e), note: next[k] || "" });
+        periods.push({ name: String(head[k / 2] || "").replace(/<[^>]*>/g, "").replace(/\s+/g, " ").trim() || title[k + 1] || `Block ${k / 2 + 1}`, start: hm(s), end: hm(e), note: next[k] || "" });
       }
       periods.sort((a, b) => a.start.localeCompare(b.start));
       let id = slug(name) || `schedule-${n}`;
@@ -196,7 +196,7 @@
   }
 
   const byId = id => bell.schedules.find(s => s.id === id) || null;
-  const valid = (id, legacy) => id === "none" || id in BUILTIN || !!byId(id);
+  const valid = (id, legacy) => id === "none" || Object.hasOwn(BUILTIN, id) || !!byId(id);
   /* Which schedule applies on a date. { id, source: "override"|"rotation"|"weekday"|"fallback", letter, closed, label }
      id is null when nothing is in session that day (closed, or the schedule has no periods). */
   function resolve(key, legacyMode = "normal") {
@@ -212,16 +212,16 @@
     if (rot.letter && c.ab[rot.letter] && valid(c.ab[rot.letter])) return done(c.ab[rot.letter], "rotation");
     const w = bell.weeklySchedule[wd];
     if (w && byId(w)) return done(w, "weekday");
-    return done(legacyMode in BUILTIN ? legacyMode : "normal", "fallback");
+    return done(Object.hasOwn(BUILTIN, legacyMode) ? legacyMode : "normal", "fallback");
   }
-  const nameOf = id => BUILTIN[id] || byId(id)?.name || (id === "none" ? "No school" : "Unknown schedule");
+  const nameOf = id => (Object.hasOwn(BUILTIN, id) ? BUILTIN[id] : byId(id)?.name) || (id === "none" ? "No school" : "Unknown schedule");
   /* Imported period list for an id, or null for the built-in (class-based) schedules */
   const periodsOf = id => byId(id)?.periods || null;
 
   /* Built-in schedule ids that have an official counterpart in the sheet: viewing "Normal Bell Page" shows the real Normal Day times */
   const ALIAS = { normal: /^(normal|regular)/i, hour: /(^|\W)1[\s-]*hour/i, dayoff: /day[\s-]*off|no[\s-]*school/i };
   /* The tab a schedule belongs to: Regular = Normal Day, 1 Hour Bell = the sheet's 1 Hour schedule, Day Off = No School / Day Off. null: no tab */
-  const tabFor = id => id in BUILTIN ? id : Object.keys(ALIAS).find(k => ALIAS[k].test(byId(id)?.name || "")) || null;
+  const tabFor = id => Object.hasOwn(BUILTIN, id) ? id : Object.keys(ALIAS).find(k => ALIAS[k].test(byId(id)?.name || "")) || null;
   const sourceFor = id => byId(id) || (ALIAS[id] ? bell.schedules.find(s => s.periods.length && ALIAS[id].test(s.name)) || null : null);
   let timingMemo = new Map(), timingSig = "";
   /* Where each fixed period falls in a schedule, from the sheet: { byPeriod: { p3: { start, end, name } }, unmapped: [names], assumed, source }.

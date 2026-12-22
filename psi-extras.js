@@ -21,6 +21,7 @@
     setTimeout(() => t.classList.add('out'), 4500);
     setTimeout(() => t.remove(), 4900);
   }
+  window.psiToast = toast;
   // Every alert() in your scripts is a validation message used as `return alert(...)`, so a toast is equivalent.
   window.alert = msg => { toast(msg, 'warn'); };
 
@@ -212,4 +213,65 @@
     sync();
     btn.addEventListener('click', () => { wx.textContent = 'Updating weather…'; loadWeather(); });
   }
+
+  /* ---------- Celebration: confetti for accepted and committed colleges ---------- */
+  const reduceMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const CONFETTI_COLORS = ['#00A6A6', '#45BDB8', '#FFC857', '#FF6B8B', '#7C8CFF', '#5FD38D', '#F59E0B'];
+  let confettiCanvas = null;
+  function confetti(x, y, big) {
+    if (reduceMotion()) return false;
+    if (confettiCanvas) confettiCanvas.remove();
+    const cv = document.createElement('canvas');
+    confettiCanvas = cv;
+    cv.className = 'confetti-canvas'; cv.setAttribute('aria-hidden', 'true');
+    document.body.append(cv);
+    const dpr = Math.min(window.devicePixelRatio || 1, 2), w = window.innerWidth, h = window.innerHeight;
+    /* Keep the burst on screen even when the field that triggered it is scrolled below the fold. */
+    x = Math.min(Math.max(x, 24), w - 24); y = Math.min(Math.max(y, 24), h - 48);
+    cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); cv.style.width = w + 'px'; cv.style.height = h + 'px';
+    const ctx = cv.getContext('2d'); ctx.scale(dpr, dpr);
+    const parts = [];
+    const add = (px, py, count, speed, dir, spread, lift) => {
+      for (let i = 0; i < count; i++) {
+        const a = dir + (Math.random() - 0.5) * spread, s = speed * (0.35 + Math.random() * 0.85);
+        parts.push({
+          x: px, y: py, vx: Math.cos(a) * s, vy: Math.sin(a) * s - lift,
+          w: 5 + Math.random() * 5, h: 3 + Math.random() * 4,
+          rot: Math.random() * 6.3, vr: (Math.random() - 0.5) * 0.32,
+          tilt: Math.random() * 6.3, vt: (Math.random() - 0.5) * 0.24,
+          color: CONFETTI_COLORS[i % CONFETTI_COLORS.length]
+        });
+      }
+    };
+    add(x, y, big ? 90 : 55, big ? 11 : 9, -Math.PI / 2, Math.PI * 2, big ? 2 : 0);
+    if (big) {
+      add(0, h * 0.72, 50, 17, -Math.PI / 3, 0.5, 0);        // bottom-left corner, aimed up and right
+      add(w, h * 0.72, 50, 17, -Math.PI * 2 / 3, 0.5, 0);    // bottom-right corner, aimed up and left
+    }
+    const t0 = performance.now(), life = big ? 3200 : 2200;
+    let last = t0;
+    const frame = now => {
+      const k = Math.min(3, (now - last) / 16.67); last = now;
+      ctx.clearRect(0, 0, w, h);
+      ctx.globalAlpha = Math.max(0, Math.min(1, (1 - (now - t0) / life) / 0.3));
+      let alive = false;
+      for (const p of parts) {
+        p.vy += 0.24 * k; p.vx *= Math.pow(0.99, k); p.vy *= Math.pow(0.992, k);
+        p.x += p.vx * k; p.y += p.vy * k; p.rot += p.vr * k; p.tilt += p.vt * k;
+        if (p.y < h + 40) alive = true;
+        ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.rot); ctx.scale(1, Math.max(0.2, Math.abs(Math.cos(p.tilt))));
+        ctx.fillStyle = p.color; ctx.fillRect(-p.w / 2, -p.h / 2, p.w, p.h); ctx.restore();
+      }
+      if (now - t0 < life && alive) requestAnimationFrame(frame);
+      else { ctx.clearRect(0, 0, w, h); cv.remove(); if (confettiCanvas === cv) confettiCanvas = null; }
+    };
+    requestAnimationFrame(frame);
+    return true;
+  }
+  /* A confetti burst from (x, y) plus a short toast. big = true adds two corner cannons (Committed). */
+  window.psiCelebrate = ({ x = innerWidth / 2, y = innerHeight / 3, big = false, message = '' } = {}) => {
+    if (message) toast(message, 'celebrate');
+    return confetti(x, y, big);
+  };
+  window.psiConfetti = confetti;
 })();

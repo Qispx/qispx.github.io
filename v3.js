@@ -16,7 +16,10 @@ const footer = $('.site-footer');
 
 /* ---------- Views (existing DOM is moved, not rebuilt) ---------- */
 
-const VIEWS = ['dashboard', 'calendar', 'college', 'builder', 'gym'];
+const VIEWS = ['dashboard', 'calendar', 'college', 'builder', 'gym', 'admissions'];
+
+/* Temporary lock: the Admissions page is closed to users. Change to false to open it again. */
+const ADMISSIONS_LOCKED = true;
 
 const views = {};
 
@@ -82,7 +85,9 @@ const ICONS = {
 
   builder: ic('<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>'),
 
-  gym: ic('<path d="M6.5 6.5v11M17.5 6.5v11M3 9v6M21 9v6M6.5 12h11"/>')
+  gym: ic('<path d="M6.5 6.5v11M17.5 6.5v11M3 9v6M21 9v6M6.5 12h11"/>'),
+
+  admissions: ic('<path d="M9 3h6l1 3h2a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h2z"/><path d="M9 12h6M9 16h4"/>')
 
 };
 
@@ -99,13 +104,31 @@ dock.innerHTML = `
   <button type="button" data-view="college">${ICONS.college}<span>College</span></button>
 
   <button type="button" data-view="builder">${ICONS.builder}<span>Schedule Builder</span></button>
-  <button type="button" data-view="gym">${ICONS.gym}<span>Gym</span></button>`;
+  <button type="button" data-view="gym">${ICONS.gym}<span>Gym</span></button>
+  <button type="button" data-view="admissions">${ICONS.admissions}<span>Admissions</span></button>`;
 
 document.body.append(dock);
+
+/* While locked, the Admissions dock button shows a lock icon and a tooltip. */
+if (ADMISSIONS_LOCKED) {
+  const admBtn = $('[data-view="admissions"]', dock);
+  admBtn.classList.add('locked');
+  admBtn.setAttribute('aria-disabled', 'true');
+  admBtn.title = 'Admissions is locked for now';
+  admBtn.insertAdjacentHTML('beforeend', '<svg class="dock-lock" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>');
+}
 
 function showView(name) {
 
   if (!views[name]) name = 'dashboard';
+
+  /* Locked Admissions page: keep the current view and say why. A direct link (#/admissions) falls back to the Dashboard. */
+  if (ADMISSIONS_LOCKED && name === 'admissions') {
+    /* Deferred by one tick so the toast helper exists even when a direct #/admissions link is opened on load. */
+    setTimeout(() => window.psiToast?.('Admissions is locked for now. Check back later.'), 0);
+    if (views[current]?.classList.contains('active')) return;
+    name = 'dashboard';
+  }
 
   Object.entries(views).forEach(([k, v]) => v.classList.toggle('active', k === name));
 
@@ -124,6 +147,8 @@ function showView(name) {
   if (name === 'dashboard') renderOverview();
 
   if (name === 'gym') window.renderGym?.();
+
+  if (name === 'admissions') { window.PSI_ADMISSIONS?.enter?.(); window.renderAdmissions?.(); }
 
 }
 
@@ -177,6 +202,8 @@ function renderOverview() {
   renderSideWidgets();
 
 }
+
+window.renderOverview = renderOverview;
 
 const _rp = window.renderPriorityDashboard;
 
@@ -367,6 +394,8 @@ if (!C.docs) C.docs = ['Transcript', 'Recommendation letters', 'Resume', 'Activi
 
 const saveC = () => { try { localStorage.setItem(CK, JSON.stringify(C)); } catch {} };
 
+window.PSI_college = { get: () => C, save: saveC };
+
 const wc = t => ((t || '').trim().match(/\S+/g) || []).length;
 
 const F = (k, l, t = 'text', o, c) => ({ k, l, t, o, c });
@@ -375,7 +404,7 @@ const collegeNames = () => ['Common App', ...C.colleges.map(c => c.name).filter(
 
 const DONE_ESSAY = ['Final', 'Submitted'];
 
-const SUBMITTED = ['Submitted', 'Accepted', 'Waitlisted', 'Denied'];
+const SUBMITTED = ['Submitted', 'Accepted', 'Committed', 'Waitlisted', 'Denied'];
 
 const CAT_RANK = { Reach: 0, Target: 1, Safety: 2 };
 
@@ -395,7 +424,7 @@ const S = {
 
     f: [F('name', 'College name'), F('category', 'School Type', 'sel', ['Not set', 'Reach', 'Target', 'Safety']), F('platform', 'Application platform'), F('deadline', 'Application deadline', 'date'), F('ea', 'Early Action deadline', 'date'), F('ed', 'Early Decision deadline', 'date'), F('rd', 'Regular Decision deadline', 'date'),
 
-      F('major', 'Intended major'), F('status', 'Application status', 'sel', ['Researching', 'Planning', 'Not Started', 'In Progress', 'Submitted', 'Accepted', 'Waitlisted', 'Denied']),
+      F('major', 'Intended major'), F('status', 'Application status', 'sel', ['Researching', 'Planning', 'Not Started', 'In Progress', 'Submitted', 'Accepted', 'Committed', 'Waitlisted', 'Denied']),
 
       F('website', 'Website'), F('aid', 'Financial aid info'), F('scholar', 'Scholarship info'), F('notes', 'Notes', 'area')] },
 
@@ -551,7 +580,7 @@ let tab = 'colleges';
 
 const open = new Set();
 
-const TABS = [['colleges', 'Colleges'], ['activities', 'Activities'], ['honors', 'Honors'], ['essays', 'Essays'], ['recs', 'Recommendations'], ['docs', 'Documents'], ['gpa', 'Academics']];
+const TABS = [['colleges', 'Colleges'], ['activities', 'Activities'], ['honors', 'Honors'], ['essays', 'Essays'], ['recs', 'Recommendations'], ['docs', 'Documents'], ['ai', 'AI Review'], ['gpa', 'Academics']];
 
 function updateDerived() {
 
@@ -600,6 +629,8 @@ function renderCollege() {
   markSide();
 
   if (tab === 'gpa') { root.innerHTML = `<div class="col-tabs" style="margin-top:0">${TABS.map(([k, l]) => `<button type="button" data-tab="${k}" class="${k === tab ? 'active' : ''}">${l}</button>`).join('')}</div>`; return; }
+
+  if (tab === 'ai') { root.innerHTML = aiTabHtml(); paintAiResult(); return; }
 
   root.innerHTML = `
 
@@ -667,7 +698,7 @@ function onEdit(e) {
 
   const it = C[sec].find(i => String(i.id) === card.dataset.id); if (!it) return;
 
-  const k = el.dataset.k;
+  const k = el.dataset.k, prev = it[k];
 
   if (el.type === 'checkbox') it[k] = $$(`[data-k="${k}"]:checked`, card).map(x => x.value);
 
@@ -676,6 +707,16 @@ function onEdit(e) {
   if (sec === 'essays') { it.edited = new Date().toISOString(); const ed = $('[data-edited]', card); if (ed) ed.textContent = 'Last edited ' + new Date(it.edited).toLocaleString(); }
 
   saveC();
+
+  /* Confetti when a college becomes Accepted or Committed (not when it loads or the page is refreshed). */
+
+  if (sec === 'colleges' && k === 'status' && it.status !== prev && (it.status === 'Accepted' || it.status === 'Committed')) {
+
+    const r = el.getBoundingClientRect(), name = it.name || 'this college';
+
+    window.psiCelebrate?.({ x: r.left + r.width / 2, y: r.top, big: it.status === 'Committed', message: `${it.status === 'Committed' ? 'Committed to ' : 'Accepted at '}${name}. Congratulations!` });
+
+  }
 
   if (sec === 'colleges' && k === 'category') { open.add(String(it.id)); renderCollege(); updateDerived(); return; }
 
@@ -691,6 +732,171 @@ root.addEventListener('input', onEdit);
 
 root.addEventListener('change', onEdit);
 
+/* ---------- AI Review: grades activities and honors, and predicts admission chances ---------- */
+const AI_KEY = 'studentDashboardCollegeAIv1';
+let aiSettingsOpen = false;
+const AI_PROVIDERS = {
+  openrouter: { label: 'OpenRouter', url: 'https://openrouter.ai/api/v1/chat/completions', model: 'openai/gpt-4o-mini', keys: 'https://openrouter.ai/keys' },
+  openai: { label: 'OpenAI', url: 'https://api.openai.com/v1/chat/completions', model: 'gpt-4o-mini', keys: 'https://platform.openai.com/api-keys' },
+  gemini: { label: 'Google Gemini', url: 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions', model: 'gemini-2.0-flash', keys: 'https://aistudio.google.com/apikey' },
+  groq: { label: 'Groq', url: 'https://api.groq.com/openai/v1/chat/completions', model: 'llama-3.3-70b-versatile', keys: 'https://console.groq.com/keys' },
+  custom: { label: 'Custom (OpenAI-compatible)', url: '', model: '', keys: '' }
+};
+let ai = { provider: 'openrouter', model: AI_PROVIDERS.openrouter.model, url: '', apiKey: '', result: null, ranAt: 0, ranModel: '' };
+try { const s = JSON.parse(localStorage.getItem(AI_KEY)); if (s && typeof s === 'object') ai = { ...ai, ...s }; } catch {}
+if (!AI_PROVIDERS[ai.provider]) ai.provider = 'openrouter';
+if (typeof ai.apiKey !== 'string') ai.apiKey = '';
+if (typeof ai.model !== 'string') ai.model = '';
+if (typeof ai.url !== 'string') ai.url = '';
+aiSettingsOpen = !ai.apiKey;
+const saveAI = () => { try { localStorage.setItem(AI_KEY, JSON.stringify(ai)); } catch {} };
+const aiEndpoint = () => ai.provider === 'custom' ? ai.url.trim() : AI_PROVIDERS[ai.provider].url;
+const aiKeyUrl = () => ai.provider === 'custom' ? '' : AI_PROVIDERS[ai.provider].keys;
+const AI_SYSTEM_PROMPT = 'You are an experienced U.S. college admissions adviser. Grade the student\'s extracurricular activities and honors critically but constructively. For each activity and each honor, give a score from 1 to 10, a short verdict, feedback, and one concrete improvement. Then use the student\'s GPA, SAT, course rigor, activities, and honors to estimate admission chances for each college on their list. Be realistic: highly selective schools reject strong students. Do not invent facts about the student. Return ONLY valid JSON with this exact shape: {"overall":{"ecStrength":0-10,"awardStrength":0-10,"summary":"..."},"ecGrades":[{"name":"...","score":0-10,"verdict":"Exceptional|Strong|Solid|Developing","feedback":"...","improvement":"..."}],"awardGrades":[{"name":"...","score":0-10,"verdict":"Exceptional|Strong|Solid|Developing","feedback":"...","improvement":"..."}],"predictions":[{"college":"...","chance":0-100,"category":"Likely|Target|Reach|Unlikely","reason":"...","advice":"..."}]}';
+
+function aiContext() {
+  const gpaU = $('#unweighted-gpa')?.textContent?.trim() || '';
+  const gpaW = $('#weighted-gpa')?.textContent?.trim() || '';
+  const sat = data.sat || {};
+  const classes = (data.classes || []).map(c => ({ course: c.name, level: c.classLevel, grade: c.grade, credits: c.creditHours, year: c.quarter }));
+  const activities = C.activities.map(a => ({ type: a.type || '', organization: a.org || '', position: a.position || '', timing: a.timing || '', hoursPerWeek: a.hours ?? '', weeksPerYear: a.weeks ?? '', grades: a.grades || [], continueInCollege: a.cont || '', description: a.desc || '' }));
+  const honors = C.honors.map(h => ({ name: h.name || '', level: h.level || '', grade: h.grade || '', year: h.year ?? '', related: h.related || '', description: h.desc || '', notes: h.notes || '' }));
+  const colleges = C.colleges.map(c => ({ name: c.name || 'Unnamed college', schoolType: c.category || 'Not set', intendedMajor: c.major || '', status: c.status || '' }));
+  const satTotal = (sat.math == null && sat.reading == null) ? 'not provided' : (Number(sat.math) || 0) + (Number(sat.reading) || 0);
+  return { gpaUnweighted: gpaU || 'not provided', gpaWeighted: gpaW || 'not provided', satMath: sat.math ?? 'not provided', satReading: sat.reading ?? 'not provided', satTotal, classes, activities, honors, colleges };
+}
+
+function parseAiJson(text) {
+  let t = String(text || '').trim();
+  const fence = t.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  if (fence) t = fence[1].trim();
+  try { return JSON.parse(t); } catch {}
+  const a = t.indexOf('{'), b = t.lastIndexOf('}');
+  if (a >= 0 && b > a) { try { return JSON.parse(t.slice(a, b + 1)); } catch {} }
+  throw new Error('The AI reply was not valid JSON.');
+}
+
+const aiClamp = (n, lo, hi) => Math.max(lo, Math.min(hi, Number(n) || 0));
+function normalizeAi(raw) {
+  const o = raw && typeof raw === 'object' ? raw : {};
+  const arr = v => Array.isArray(v) ? v.filter(x => x && typeof x === 'object') : [];
+  const grade = x => ({ name: String(x.name || x.title || 'Untitled'), score: aiClamp(x.score, 0, 10), verdict: String(x.verdict || ''), feedback: String(x.feedback || ''), improvement: String(x.improvement || '') });
+  return {
+    overall: { ecStrength: aiClamp(o.overall?.ecStrength, 0, 10), awardStrength: aiClamp(o.overall?.awardStrength, 0, 10), summary: String(o.overall?.summary || '') },
+    ecGrades: arr(o.ecGrades).map(grade),
+    awardGrades: arr(o.awardGrades).map(grade),
+    predictions: arr(o.predictions).map(x => ({ college: String(x.college || x.name || 'College'), chance: aiClamp(x.chance, 0, 100), category: String(x.category || ''), reason: String(x.reason || ''), advice: String(x.advice || '') }))
+  };
+}
+
+const aiVerdictClass = v => /exceptional|outstanding/i.test(v) ? 'ok' : /strong/i.test(v) ? 'ok' : /solid|good|moderate/i.test(v) ? 'mid' : 'low';
+const aiChanceClass = (cat, n) => /likely/i.test(cat) ? 'ok' : /target/i.test(cat) ? 'mid' : /reach/i.test(cat) ? 'warn' : /unlikely/i.test(cat) ? 'low' : n >= 70 ? 'ok' : n >= 40 ? 'mid' : n >= 15 ? 'warn' : 'low';
+
+function aiGradeHtml(g) {
+  return `<li class="ai-grade"><div class="ai-grade-head"><b>${escapeHtml(g.name)}</b><span class="ai-score">${escapeHtml(String(g.score))}<small>/10</small></span></div>${g.verdict ? `<div class="ai-chips"><span class="ai-badge ${aiVerdictClass(g.verdict)}">${escapeHtml(g.verdict)}</span></div>` : ''}${g.feedback ? `<p>${escapeHtml(g.feedback)}</p>` : ''}${g.improvement ? `<p class="ai-tip"><b>Next step:</b> ${escapeHtml(g.improvement)}</p>` : ''}</li>`;
+}
+
+function aiResultHtml() {
+  const r = ai.result;
+  if (!r) return '<div class="col-empty">No review yet. Add your activities, honors, and colleges, then select Analyze with AI.</div>';
+  const o = r.overall || {};
+  const when = ai.ranAt ? new Date(ai.ranAt).toLocaleString() : '';
+  const list = (items, empty) => items.length ? `<ul class="ai-list">${items.map(aiGradeHtml).join('')}</ul>` : `<p class="ai-note">${empty}</p>`;
+  const preds = r.predictions.length ? `<div class="ai-list">${r.predictions.map(p => {
+    const cls = aiChanceClass(p.category, p.chance);
+    return `<div class="ai-pred"><div class="ai-pred-head"><b>${escapeHtml(p.college)}</b>${p.category ? `<span class="ai-badge ${cls}">${escapeHtml(p.category)}</span>` : ''}<span class="ai-chance">${escapeHtml(String(Math.round(p.chance)))}%</span></div><div class="ai-bar"><i class="${cls}" style="--p:${aiClamp(p.chance, 0, 100) / 100}"></i></div>${p.reason ? `<p>${escapeHtml(p.reason)}</p>` : ''}${p.advice ? `<p class="ai-tip"><b>Advice:</b> ${escapeHtml(p.advice)}</p>` : ''}</div>`;
+  }).join('')}</div>` : '<p class="ai-note">No predictions were returned. Add colleges to your College List and run the review again.</p>';
+  return `
+    <div class="ai-summary"><div class="ai-points"><div class="ai-point"><b>${escapeHtml(String(o.ecStrength ?? 0))}/10</b><span>Extracurricular strength</span></div><div class="ai-point"><b>${escapeHtml(String(o.awardStrength ?? 0))}/10</b><span>Award strength</span></div></div>${o.summary ? `<p style="margin-top:12px">${escapeHtml(o.summary)}</p>` : ''}</div>
+    <h3>Extracurricular activities</h3>${list(r.ecGrades, 'No extracurricular activities were graded. Add them in the Activities tab for a complete review.')}
+    <h3>Honors and awards</h3>${list(r.awardGrades, 'No honors or awards were graded. Add them in the Honors tab for a complete review.')}
+    <h3>Admission predictions</h3>${preds}
+    <p class="ai-foot">Generated ${escapeHtml(when)}${ai.ranModel ? ` with ${escapeHtml(ai.ranModel)}` : ''}. These estimates are for planning only. They are not a guarantee of any admission decision.</p>`;
+}
+
+function paintAiResult() { const el = $('.ai-result'); if (el) el.innerHTML = aiResultHtml(); }
+
+function aiSettingsHtml() {
+  const p = AI_PROVIDERS[ai.provider] || AI_PROVIDERS.openrouter;
+  const keyUrl = aiKeyUrl();
+  return `<details class="ai-settings"${aiSettingsOpen ? ' open' : ''}><summary>AI settings</summary>
+    <div class="ai-grid">
+      <label>Provider<select data-ai="provider">${Object.entries(AI_PROVIDERS).map(([k, v]) => `<option value="${k}"${k === ai.provider ? ' selected' : ''}>${escapeHtml(v.label)}</option>`).join('')}</select></label>
+      <label>Model<input type="text" data-ai="model" value="${escapeHtml(ai.model)}" placeholder="${escapeHtml(p.model || 'Model name')}" autocomplete="off" spellcheck="false"></label>
+      ${ai.provider === 'custom' ? `<label class="wide">API endpoint URL<input type="url" data-ai="url" value="${escapeHtml(ai.url)}" placeholder="https://example.com/v1/chat/completions" autocomplete="off" spellcheck="false"></label>` : ''}
+      <label class="wide">API key<input type="password" data-ai="apiKey" value="${escapeHtml(ai.apiKey)}" placeholder="Paste your API key" autocomplete="off" spellcheck="false"></label>
+    </div>
+    <p class="ai-note">Your API key is stored only in this browser. The request goes directly from this browser to the provider.${keyUrl ? ` <a href="${keyUrl}" target="_blank" rel="noopener">Get a ${escapeHtml(p.label)} API key</a>.` : ''}</p>
+    <div class="ai-actions"><button type="button" class="secondary-button" data-ai="forget">Forget key</button></div>
+  </details>`;
+}
+
+const aiTabsHtml = () => `<div class="col-tabs" style="margin-top:0">${TABS.map(([k, l]) => `<button type="button" data-tab="${k}" class="${k === 'ai' ? 'active' : ''}">${l}</button>`).join('')}</div>`;
+
+function aiTabHtml() {
+  const ctx = aiContext();
+  const chips = [ctx.gpaUnweighted !== 'not provided' ? `GPA ${ctx.gpaUnweighted}` : 'GPA not set', ctx.gpaWeighted !== 'not provided' ? `Weighted ${ctx.gpaWeighted}` : null, ctx.satTotal !== 'not provided' ? `SAT ${ctx.satTotal}` : 'SAT not set', plural(ctx.activities.length, 'activity'), plural(ctx.honors.length, 'honor'), plural(ctx.colleges.length, 'college')].filter(Boolean);
+  return `${aiTabsHtml()}
+    <section class="ui-panel" data-sec="ai">
+      <div class="panel-heading"><div class="panel-heading-main"><h2>AI Review</h2><div class="ai-context">${chips.map(c => `<span>${escapeHtml(String(c))}</span>`).join('')}</div></div><button type="button" data-ai="run" class="ai-run">Analyze with AI</button></div>
+      <p class="ai-note">The AI grades your extracurricular activities and awards, then estimates your chances at each college on your list from your GPA, SAT, and activities. Estimates are for planning only.</p>
+      ${aiSettingsHtml()}
+      <div class="ai-status" role="status" aria-live="polite"></div>
+      <div class="ai-result"></div>
+    </section>`;
+}
+
+async function runAiReview(btn) {
+  const status = $('.ai-status');
+  const settings = $('.ai-settings');
+  const show = (msg, kind) => { if (status) { status.textContent = msg; status.className = `ai-status${kind ? ' ' + kind : ''}`; } };
+  if (!ai.apiKey.trim() || !aiEndpoint() || !ai.model.trim()) { if (settings) settings.open = true; aiSettingsOpen = true; show('Add your API key, model, and endpoint in AI settings first.', 'ai-error'); return; }
+  if (!C.colleges.length) { show('Add at least one college to your College List first.', 'ai-error'); return; }
+  show('Analyzing your activities, awards, and college list…', 'is-loading');
+  if (btn) btn.disabled = true;
+  const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 90000);
+  try {
+    const res = await fetch(aiEndpoint(), {
+      method: 'POST', signal: ctl.signal,
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${ai.apiKey.trim()}` },
+      body: JSON.stringify({ model: ai.model.trim(), temperature: 0.3, messages: [{ role: 'system', content: AI_SYSTEM_PROMPT }, { role: 'user', content: JSON.stringify(aiContext(), null, 2) }] })
+    });
+    const text = await res.text();
+    let body = null; try { body = JSON.parse(text); } catch {}
+    if (!res.ok) throw new Error(body?.error?.message || body?.message || text.slice(0, 200) || `The provider answered ${res.status}.`);
+    let content = body?.choices?.[0]?.message?.content ?? body?.choices?.[0]?.text ?? '';
+    if (Array.isArray(content)) content = content.map(x => x?.text || '').join('');
+    const parsed = normalizeAi(parseAiJson(content));
+    ai.result = parsed; ai.ranAt = Date.now(); ai.ranModel = ai.model.trim(); saveAI();
+    paintAiResult();
+    const entries = parsed.ecGrades.length + parsed.awardGrades.length;
+    show(`Done. Reviewed ${entries} ${entries === 1 ? 'entry' : 'entries'} and ${plural(parsed.predictions.length, 'college')}.`, 'ai-ok');
+  } catch (e) {
+    show(e && e.name === 'AbortError' ? 'The AI request took too long. Try again.' : `Could not get a review: ${(e && e.message) || e}`, 'ai-error');
+  } finally { clearTimeout(timer); if (btn) btn.disabled = false; }
+}
+
+root.addEventListener('click', e => {
+  const b = e.target.closest('[data-ai]'); if (!b || b.tagName !== 'BUTTON') return;
+  if (b.dataset.ai === 'run') runAiReview(b);
+  else if (b.dataset.ai === 'forget') { ai.apiKey = ''; saveAI(); aiSettingsOpen = true; renderCollege(); }
+});
+root.addEventListener('input', e => {
+  const el = e.target.closest('input[data-ai]'); if (!el) return;
+  const k = el.dataset.ai;
+  if (k === 'apiKey' || k === 'model' || k === 'url') { ai[k] = el.value; saveAI(); }
+});
+root.addEventListener('change', e => {
+  const el = e.target.closest('select[data-ai]'); if (!el || el.dataset.ai !== 'provider') return;
+  const prev = ai.provider; ai.provider = el.value;
+  const next = AI_PROVIDERS[ai.provider] || AI_PROVIDERS.openrouter;
+  if (!ai.model || ai.model === (AI_PROVIDERS[prev]?.model || '')) ai.model = next.model;
+  aiSettingsOpen = true; saveAI(); renderCollege();
+});
+root.addEventListener('toggle', e => {
+  if (e.target instanceof HTMLDetailsElement && e.target.matches('.ai-settings')) { aiSettingsOpen = e.target.open; saveAI(); }
+}, true);
+
 /* ---------- Contextual sidebar (title + GPA/SAT summary stay; nav follows the page) ---------- */
 
 let current = 'dashboard';
@@ -703,7 +909,8 @@ const NAV = {
 
   dashboard: [['Weekly Priorities', 'scroll:#priority'], ['Class Schedule', 'scroll:#class-schedule'], ['Daily Tasks', 'scroll:#task-panel'], ['Homework Tracker', 'scroll:#homework']],
   gym: [['Today’s Workout', 'scroll:#gym-hero'], ['Weekly Progress', 'scroll:#gym-week'], ['Workout Calendar', 'scroll:#gym-cal-panel'], ['Weight Tracking', 'scroll:#gym-weight'], ['My Workouts', 'scroll:#gym-editor']],
-  college: [['College List', 'tab:colleges'], ['Activities', 'tab:activities'], ['Honors', 'tab:honors'], ['Essays', 'tab:essays'], ['Recommendations', 'tab:recs'], ['Documents', 'tab:docs'], ['Academics', 'tab:gpa'],
+  admissions: [['AI settings', 'scroll:#admissions-ai'], ['Application materials', 'scroll:#admissions-docs'], ['Applicant profile', 'scroll:#admissions-profile']],
+  college: [['College List', 'tab:colleges'], ['Activities', 'tab:activities'], ['Honors', 'tab:honors'], ['Essays', 'tab:essays'], ['Recommendations', 'tab:recs'], ['Documents', 'tab:docs'], ['AI Review', 'tab:ai'], ['Academics', 'tab:gpa'],
 
     ['Freshman Year', 'tab:gpa:q1', 1], ['Sophomore Year', 'tab:gpa:q2', 1], ['Junior Year', 'tab:gpa:q3', 1], ['Senior Year', 'tab:gpa:q4', 1]]
 

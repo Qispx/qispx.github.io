@@ -28,18 +28,19 @@ function loadData() {
     let s; try { s = JSON.parse(localStorage.getItem(STORAGE_KEY)); } catch {}
     if (!s || typeof s !== "object") s = {};
     const arr = v => Array.isArray(v) ? v : [];
+    const objs = v => arr(v).filter(x => x && typeof x === "object");
     const str = v => typeof v === "string" ? v : null;
     const num = v => Number.isFinite(v) ? v : null;
     return {
-        classes: arr(s.classes),
-        tasks: arr(s.tasks),
+        classes: objs(s.classes),
+        tasks: objs(s.tasks),
         /* Every field of a saved class survives (`...c`). periodId is absent until the migration places the class; "" means "no period" */
         schedule: arr(s.schedule).filter(c => c && typeof c === "object").map(c => {
             const x = { ...c, days: arr(c.days), teacher: String(c.teacher ?? "").trim(), room: String(c.room ?? "").trim(), period: String(c.period ?? "").trim(), rotation: c.rotation === "A" || c.rotation === "B" ? c.rotation : "" };
             if (c.periodId === "" || PSI_BELL.isPeriod(c.periodId)) x.periodId = c.periodId; else delete x.periodId;
             return x;
         }),
-        homework: arr(s.homework).map(h => ({
+        homework: objs(s.homework).map(h => ({
             ...h,
             density: DENSITIES.includes(h.density) ? h.density : "moderate",
             type: TYPES.includes(h.type) ? h.type : "assignment"
@@ -191,7 +192,7 @@ function maybeResetDailyTasks() {
 function renderTasks() {
     const list = byId("task-list");
     list.innerHTML = "";
-    if (!tasks.length) list.innerHTML = '<div class="task-empty">Chod do something today please...</div>';
+    if (!tasks.length) list.innerHTML = '<div class="task-empty">No tasks yet. Add one above to get started.</div>';
     tasks.forEach(task => {
         const item = document.createElement("label");
         item.className = `task-item${task.done ? " done" : ""}`;
@@ -301,7 +302,7 @@ function renderHomework() {
     list.innerHTML = homework.length ? "" : '<div class="homework-empty">No homework added yet. You are all caught up.</div>';
 
     [...homework].sort(homeworkSort).forEach(item => {
-        const overdue = !item.done && item.dueDate < today;
+        const overdue = !item.done && item.dueDate && item.dueDate < today;
         const priority = computePriority(item.dueDate, item.density);
         const density = DENSITIES.includes(item.density) ? item.density : "moderate";
         const row = document.createElement("div");
@@ -324,7 +325,7 @@ function renderHomework() {
                 <input type="checkbox" ${item.done ? "checked" : ""} aria-label="Complete homework">
                 <button class="danger-button" type="button" aria-label="Delete homework">Delete</button>
             </div>`;
-        row.querySelector("input").addEventListener("change", e => {
+        const box = row.querySelector("input"); box.addEventListener("change", e => { if (e.target.checked) { const r = box.getBoundingClientRect(), allDone = homework.every(h => h.done || h === item); window.psiConfetti?.(r.left + r.width / 2, r.top + r.height / 2, allDone); }
             item.done = e.target.checked;
             if (item.done) recordDailyActivity();
             saveHomework(); renderHomework();
@@ -406,7 +407,7 @@ function renderPriorityDashboard() {
         .filter(h => diffOf(h) < 0 || diffOf(h) <= (h.type === "assignment" ? 7 : 14))
         .sort((a, b) => priorityRank[computePriority(a.dueDate, a.density)] - priorityRank[computePriority(b.dueDate, b.density)] || a.dueDate.localeCompare(b.dueDate));
 
-    listEl.innerHTML = dueSoon.length ? "" : '<div class="priority-empty">Nothing due soon. Nice.</div>';
+    listEl.innerHTML = dueSoon.length ? "" : '<div class="priority-empty">Nothing due soon. You are all caught up.</div>';
     dueSoon.forEach(h => {
         const diff = diffOf(h), row = document.createElement("div");
         row.className = `priority-item ${urgencyBucket(diff)}`;
@@ -468,7 +469,7 @@ function renderPriorityDashboard() {
         } else if (todayCount) {
             cls = "yellow"; html = `<strong>Today</strong> — ${plural(todayCount, "item")} due.`;
         } else {
-            cls = "green"; html = "You're clear for the next 7 days. Nice.";
+            cls = "green"; html = "You're clear for the next 7 days.";
         }
         insightEl.className = `priority-insight ${cls}`;
         insightEl.innerHTML = html;
@@ -685,7 +686,8 @@ function getScheduleState(date = new Date()) {
     if (!state.next) {
         for (let offset = 1; offset <= 14; offset++) {
             const key = PSI_BELL.addDays(sp.key, offset), later = dayAt(key);
-            if (later.list.length) { state.later = { dayName: PSI_BELL.weekdayOf(key), offset, cls: later.list[0], dateKey: key, scheduleName: PSI_BELL.nameOf(later.r.id) }; break; }
+            const first = later.list.find(c => !c.empty);
+            if (first) { state.later = { dayName: PSI_BELL.weekdayOf(key), offset, cls: first, dateKey: key, scheduleName: PSI_BELL.nameOf(later.r.id) }; break; }
         }
     }
     return state;
@@ -762,7 +764,7 @@ function renderSavedSchedule() {
     const box = byId("saved-schedule-list");
     box.innerHTML = "";
     if (!customSchedule.length) {
-        box.innerHTML = '<div class="schedule-empty">No classes added yet. Your schedule is a clean slate.</div>';
+        box.innerHTML = '<div class="schedule-empty">No classes added yet.</div>';
     }
     const normal = PSI_BELL.timing("normal");
     customSchedule.forEach(course => {
@@ -850,7 +852,7 @@ function updateTimeRemaining() {
         const cur = live && state.current && (g.items.includes(state.current) || g.gap === state.current);
         const head = g.label ? `<div class="schedule-period${cur ? " is-current" : ""}"><span>${escapeHtml(g.label)}</span>${g.official ? `<span>${range(g)}</span>` : ""}</div>` : "";
         const body = g.items.length ? g.items.map(c => { rows.push(c); return row(c); }).join("")
-            : g.id.startsWith("sheet:") ? (rows.push(g.gap), '<divclass="schedule-remaining"></div>')
+            : g.id.startsWith("sheet:") ? (rows.push(g.gap), '<div class="schedule-remaining"></div>')
             : (rows.push(g.gap), '<div class="schedule-free"><span>No class</span><div class="schedule-remaining"></div></div>');
         return `${g.id === "after" ? '<div class="schedule-divider" role="separator"></div>' : ""}<div class="schedule-group" data-period="${g.id}">${head}${body}</div>`;
     }).join("");
@@ -859,7 +861,7 @@ function updateTimeRemaining() {
 
     const remainingText = c => !live ? "" : c === state.current ? `${formatRemaining(state.left)} remaining`
         : c.empty ? ""
-        : state.now < c.start ? `${formatRemaining(c.start - state.now)} until start` : "Not in Session";
+        : state.now < c.start ? `${formatRemaining(c.start - state.now)} until start` : "Ended";
     // Rebuild the rows only when their structure changes (a class starts/ends, or the schedule is edited).
     // The countdown text changes every second, so it is written in place, and only where it differs.
     const list = byId("class-list");
@@ -882,52 +884,29 @@ function updateTimeRemaining() {
 /* ---------- Greeting, clock, weather ---------- */
 const greetings = {
     morning: [
-        'Good morning. Unfortunately, you have to be a functional member of society today.',
-        'Good morning, Einstein. Try not to divide by zero before homeroom.',
-        'Rise and shine, your frontal lobe has been summoned.',
-        'Good morning! Hope you got more than 3 business hours of sleep.',
-        'Morning. Your two remaining brain cells are already arguing.',
-        'Good morning. The mitochondria called. They want their ATP back.',
-        'Rise and grind, scholar. The academic opps are waiting.',
-        'Good morning! Time to put those neurons on minimum wage.',
-        'Morning, nerd. Please refrain from committing academic malpractice.',
-        'Good morning. Your alarm clock has once again defeated you.'
+        'Good morning. Here is your day at a glance.',
+        'Good morning. Check your priorities and start strong.',
+        'Good morning. Ready for today’s classes?',
+        'Good morning. A clear plan makes a lighter day.',
+        'Good morning. Start with one task and build from there.'
     ],
     afternoon: [
-        'Good afternoon. Still pretending you know what’s going on?',
-        'Afternoon already? Lock in before your frontal cortex clocks out.',
-        'Good afternoon, nerd. Your academic downfall has been postponed.',
-        'You survived the morning. Statistically, that’s impressive.',
-        'Good afternoon! Half the day is gone and somehow the homework multiplied.',
-        'Afternoon. Your neurons have entered their second trimester.',
-        'Good afternoon. I hope your brain has finished buffering.',
-        'You made it this far without being academically evaporated. Respect.',
-        'Good afternoon, scholar. Please stop letting your last two brain cells carry the group project.',
-        'Afternoon already? Crazy. You still look unemployed.'
+        'Good afternoon. Here is what is left for today.',
+        'Good afternoon. You are halfway through the day.',
+        'Good afternoon. Take a moment to check your homework.',
+        'Good afternoon. Keep going — you are making progress.'
     ],
     evening: [
-        'Good evening. The sun is down, but your missing assignments are not.',
-        'Evening, nerd. The homework demons have come to collect.',
-        'Good evening! Your academic responsibilities have unfortunately followed you home.',
-        'Another beautiful evening to stare at a problem for 40 minutes and call it studying.',
-        'Good evening. Lock in before your neurons unionize.',
-        'The sun is setting. Your GPA is also feeling adventurous.',
-        'Good evening, scholar. Perhaps consider opening the document you’ve been avoiding.',
-        'Evening. Your homework has been sitting there like a Victorian orphan.',
-        'Good evening! Time to discover that “I’ll do it later” was, in fact, a lie.',
-        'Another day, another opportunity to disappoint the periodic table.'
+        'Good evening. Here is what is due tomorrow.',
+        'Good evening. Take a moment to plan your night.',
+        'Good evening. Finish one thing, then rest.',
+        'Good evening. Review your week and set up tomorrow.'
     ],
     night: [
-        'Good night. Your neurons are requesting unpaid leave.',
-        'It’s late, nerd. Go recharge your biological motherboard.',
-        'Good night! Close the laptop before your frontal lobe files a complaint.',
-        'Still awake? Fascinating. Your circadian rhythm has officially resigned.',
-        'Good night. Even your mitochondria are tired of carrying you.',
-        'It’s bedtime. Your two brain cells have worked enough overtime.',
-        'Good night, scholar. Tomorrow you can continue pretending you understand calculus.',
-        'Still awake? Bold strategy, considering you have school tomorrow.',
-        'Good night. Please return your brain to its charging station.',
-        'The academic council has determined that you need sleep.'
+        'Good night. Rest well and see you tomorrow.',
+        'Good night. Wrap up and get some sleep.',
+        'Good night. Tomorrow is a fresh start.',
+        'It’s late. Save your work and get some rest.'
     ]
 };
 function getDailyGreeting() {

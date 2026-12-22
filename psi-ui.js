@@ -211,7 +211,7 @@
     const withTeacher = c => span(c) + (classMeta(c) ? ` · ${classMeta(c)}` : '');
     const laterText = st => st.later
       ? `Next: ${st.later.offset === 1 ? 'Tomorrow' : st.later.dayName} at ${formatStoredTime(st.later.cls.startTime)} · ${st.later.cls.name}`
-      : 'No classes scheduled in the next 7 days.';
+      : 'No classes scheduled in the next 14 days.';
     let last = '', prevV = [];
 
     const render = st => {
@@ -295,7 +295,7 @@
       const c = data.bell, st = B.status, today = todayKey(), rot = B.rotationFor(today);
       // every distinct period name in the sheet, with the fixed period it currently maps to (the person's correction wins, else the name)
       const eff = {}; B.schedules.forEach(x => { const t = B.timing(x.id); if (t) Object.values(t.byPeriod).forEach(v => { }); if (t) Object.entries(t.byPeriod).forEach(([pid, v]) => { if (!(v.name in eff)) eff[v.name] = pid; }); });
-      const pmap = [...new Set(B.schedules.flatMap(x => x.periods.map(p => p.name)))].map(n => [n, eff[n] || '']);
+      const pmap = [...new Set(B.schedules.flatMap(x => x.periods.map(p => p.name)))].map(n => [n, eff[n] || '']).filter(([, id]) => !['before', 'after', 'dayoff'].includes(id));
       const list = (items, empty) => items.length ? `<div class="bell-list">${items.join('')}</div>` : `<p class="bell-empty">${empty}</p>`;
       const row = (txt, attr) => `<div class="bell-row"><span>${txt}</span><button type="button" class="danger-button" ${attr}>Remove</button></div>`;
       const sheet = st.ok === false ? `<p class="bell-warn" role="status">Couldn’t reach the school’s sheet (${esc(st.error)}). ${B.schedules.length ? 'Showing the last copy that loaded.' : 'PSI is using your own classes until it loads.'}</p>`

@@ -116,7 +116,7 @@ function renderHero() {
   el.innerHTML = head('Today\u2019s Workout') + `
     <div class="gym-hero-top"><div><span class="gym-eyebrow">Up next \u00b7 ${i + 1} of ${W.length} in rotation</span><h3 class="gym-name">${esc(w.name)}</h3></div><div class="gym-count" id="gym-cnt">${done.size} / ${n}</div></div>
     ${strip}
-    <div class="gym-ex-list">${n ? w.exercises.map(x => exRow(x, done.has(x.id))).join('') : '<div class="col-empty">No exercises in this workout yet. Add some in the editor below.</div>'}</div>
+    <div class="gym-ex-list">${n ? w.exercises.map(x => exRow(x, done.has(String(x.id)))).join('') : '<div class="col-empty">No exercises in this workout yet. Add some in the editor below.</div>'}</div>
     <div class="gym-cwrap"><button type="button" class="gym-complete${ready ? ' ready' : ''}" data-g="complete"${ready ? '' : ' disabled'} aria-disabled="${!ready}"><span class="ring">${CHK}</span><span>${ready ? 'Complete workout' : 'Complete all exercises first'}</span></button></div>
     ${G.log.length ? '<div class="gym-btn-row" style="margin-top:12px"><button type="button" class="secondary-button" data-g="undo">Undo last workout</button></div>' : ''}`;
 }
@@ -337,7 +337,7 @@ root.addEventListener('change', e => {
   const t = e.target;
   if (t.matches('.gym-chk input')) {
     const row = t.closest('.gym-chk'), id = row.dataset.eid, w = G.workouts[curIdx()];
-    const s = new Set(G.session.done); t.checked ? s.add(Number(id) || id) : s.delete(Number(id) || id);
+    const s = new Set(G.session.done.map(String)), sid = String(id); t.checked ? s.add(sid) : s.delete(sid);
     G.session = { wid: w.id, done: [...s].filter(x => w.exercises.some(ex => String(ex.id) === String(x))) };
     row.classList.toggle('on', t.checked);
     $('#gym-cnt').textContent = `${G.session.done.length} / ${w.exercises.length}`;
