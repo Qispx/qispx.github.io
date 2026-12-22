@@ -202,7 +202,7 @@
         honors: pick(C.honors, ["name", "level", "year", "related", "desc"]),
         essays: pick(C.essays, ["college", "title", "prompt", "draft"]),
         recs: pick(C.recs, ["name", "role", "status", "notes"]),
-        colleges: pick(C.colleges, ["name", "category", "major", "ea", "ed", "rd"])
+        colleges: pick(C.colleges, ["name", "category", "major", "plan", "deadline", "supplements", "ea", "ed", "rd"])
       })
     };
   }
@@ -269,6 +269,8 @@
       return { ...base, appId, name: str(r.name) || str(base.name), role: str(r.role), relationship: str(base.relationship), notes: str(r.notes), appStatus: str(r.status) };
     }
   });
+  /* Plan from the College workspace: the new Decision type field first, then the older separate EA / ED dates. */
+  const autoPlan = c => /early decision/i.test(str(c.plan)) || c.ed ? "ED" : /early action/i.test(str(c.plan)) || c.ea ? "EA" : "RD";
   const appColleges = (prev, items) => mergeLinked(prev, items, {
     label: c => str(c.name), key: x => x.name || "",
     skip: (c, name) => !name,
@@ -277,7 +279,7 @@
       const planAuto = p ? p.planAuto !== false : true;
       return {
         ...base, appId, name: str(c.name) || str(base.name), planAuto,
-        plan: planAuto ? (c.ed ? "ED" : c.ea ? "EA" : "RD") : (["ED", "EA", "RD"].includes(base.plan) ? base.plan : "RD"),
+        plan: planAuto ? autoPlan(c) : (["ED", "EA", "RD"].includes(base.plan) ? base.plan : "RD"),
         major: str(c.major) || str(base.major)
       };
     }

@@ -406,13 +406,18 @@ const DONE_ESSAY = ['Final', 'Submitted'];
 
 const SUBMITTED = ['Submitted', 'Accepted', 'Committed', 'Waitlisted', 'Denied'];
 
-const CAT_RANK = { Reach: 0, Target: 1, Safety: 2 };
+const CAT_RANK = { 'Hyper-Reach': 0, Reach: 1, Target: 2, Safety: 3 };
+
+/* One plan and one deadline per college. Older entries stored separate EA, ED and RD dates; these helpers read both shapes. */
+const PLAN_SHORT = { 'Early Decision': 'ED', 'Early Action': 'EA', 'Regular Decision': 'RD', Rolling: 'Rolling' };
+const collegePlan = c => PLAN_SHORT[c.plan] || (c.ed ? 'ED' : c.ea ? 'EA' : 'RD');
+const collegeDeadline = c => c.deadline || c.ea || c.ed || c.rd || '';
 
 function sortedColleges() {
 
   return C.colleges.map((c, i) => ({ c, i }))
 
-    .sort((a, b) => (CAT_RANK[a.c.category] ?? 3) - (CAT_RANK[b.c.category] ?? 3) || a.i - b.i)
+    .sort((a, b) => (CAT_RANK[a.c.category] ?? 4) - (CAT_RANK[b.c.category] ?? 4) || a.i - b.i)
 
     .map(x => x.c);
 
@@ -420,9 +425,9 @@ function sortedColleges() {
 
 const S = {
 
-  colleges: { label: 'College List', add: 'Add College', def: { status: 'Researching', category: 'Not set' }, t: i => i.name || 'New college', s: i => i.status,
+  colleges: { label: 'College List', add: 'Add College', def: { status: 'Researching', category: 'Not set', plan: 'Regular Decision', supplements: 'No' }, t: i => i.name || 'New college', s: i => i.status,
 
-    f: [F('name', 'College name'), F('category', 'School Type', 'sel', ['Not set', 'Reach', 'Target', 'Safety']), F('platform', 'Application platform'), F('deadline', 'Application deadline', 'date'), F('ea', 'Early Action deadline', 'date'), F('ed', 'Early Decision deadline', 'date'), F('rd', 'Regular Decision deadline', 'date'),
+    f: [F('name', 'College name'), F('category', 'School Type', 'sel', ['Not set', 'Hyper-Reach', 'Reach', 'Target', 'Safety']), F('plan', 'Decision type', 'sel', ['Regular Decision', 'Early Action', 'Early Decision', 'Rolling']), F('deadline', 'Decision deadline', 'date'), F('supplements', 'Supplemental essays', 'sel', ['No', 'Yes']), F('platform', 'Application platform'),
 
       F('major', 'Intended major'), F('status', 'Application status', 'sel', ['Researching', 'Planning', 'Not Started', 'In Progress', 'Submitted', 'Accepted', 'Committed', 'Waitlisted', 'Denied']),
 
@@ -502,9 +507,7 @@ function checklist(c) {
 
   const es = C.essays.filter(e => e.college === c.name);
 
-  return [
-
-    ['Personal information', !!(c.name && c.platform && (c.deadline || c.ea || c.ed || c.rd))],
+  const L = [
 
     ['Activities', C.activities.length > 0],
 
@@ -512,15 +515,16 @@ function checklist(c) {
 
     ['Personal essay', C.essays.some(e => e.college === 'Common App' && DONE_ESSAY.includes(e.status))],
 
-    ['Recommendation request', C.recs.some(r => r.status !== 'Not Requested')],
-
-    ['Supplemental essay', es.length > 0 && es.every(e => DONE_ESSAY.includes(e.status))],
-
-    ['Final review', C.docs.length > 0 && C.docs.every(d => d.status === 'Done')],
-
-    ['Submit', SUBMITTED.includes(c.status)]
+    ['Recommendation request', C.recs.some(r => r.status !== 'Not Requested')]
 
   ];
+
+  /* Supplemental essays are only a checklist item when the college requires them. */
+  if (c.supplements === 'Yes') L.push(['Supplemental essay', es.length > 0 && es.every(e => DONE_ESSAY.includes(e.status))]);
+
+  L.push(['Submit', SUBMITTED.includes(c.status)]);
+
+  return L;
 
 }
 
@@ -536,7 +540,7 @@ function collegeDates() {
 
   const out = [];
 
-  C.colleges.forEach(c => [['Application', c.deadline], ['EA', c.ea], ['ED', c.ed], ['RD', c.rd]].forEach(([l, d]) => { if (d) out.push({ id: `${c.id}-${l}`, name: `${c.name || 'College'} ${l === 'Application' ? 'deadline' : l}`, className: c.name || 'College', dueDate: d, kind: 'college', l, c }); }));
+  C.colleges.forEach(c => { const d = collegeDeadline(c); if (d) out.push({ id: `${c.id}-deadline`, name: `${c.name || 'College'} deadline`, className: c.name || 'College', dueDate: d, kind: 'college', l: collegePlan(c), c }); });
 
   return out;
 
@@ -580,7 +584,7 @@ let tab = 'colleges';
 
 const open = new Set();
 
-const TABS = [['colleges', 'Colleges'], ['activities', 'Activities'], ['honors', 'Honors'], ['essays', 'Essays'], ['recs', 'Recommendations'], ['docs', 'Documents'], ['ai', 'AI Review'], ['gpa', 'Academics']];
+const TABS = [['colleges', 'Colleges'], ['results', 'Results'], ['activities', 'Activities'], ['honors', 'Honors'], ['essays', 'Essays'], ['recs', 'Recommendations'], ['docs', 'Documents'], ['ai', 'AI Review'], ['gpa', 'Academics']];
 
 function updateDerived() {
 
@@ -602,13 +606,15 @@ function cardEl(sec, it, idx, n) {
 
   const s = S[sec], d = document.createElement('details');
 
-  const badge = sec === 'colleges' && it.category && it.category !== 'Not set' ? `<span class="school-badge ${it.category.toLowerCase()}">${it.category}</span>` : '';
+  const badge = sec === 'colleges' && it.category && it.category !== 'Not set' ? `<span class="school-badge ${it.category.toLowerCase().replace(/\s+/g, '-')}">${it.category}</span>` : '';
+  const statusChip = sec === 'colleges' ? `<span class="col-sum res-status ${resultGroupOf(it)}">${escapeHtml(it.status || 'No status')}</span>` : `<span class="col-sum">${escapeHtml(s.s(it) || '')}</span>`;
+  const planChip = sec === 'colleges' && (it.plan || it.ed || it.ea || it.rd) ? `<span class="res-plan">${collegePlan(it)}</span>` : '';
 
   const mv = sec === 'colleges' ? '' : `<button type="button" class="secondary-button mv" data-d="-1" ${idx === 0 ? 'disabled' : ''} aria-label="Move up">↑</button><button type="button" class="secondary-button mv" data-d="1" ${idx === n - 1 ? 'disabled' : ''} aria-label="Move down">↓</button>`;
 
   d.className = 'col-card'; d.dataset.id = it.id; d.open = open.has(String(it.id));
 
-  d.innerHTML = `<summary><span class="col-title">${escapeHtml(s.t(it))}</span>${badge}<span class="col-sum">${escapeHtml(s.s(it) || '')}</span>
+  d.innerHTML = `<summary><span class="col-title">${escapeHtml(s.t(it))}</span>${badge}${planChip}${statusChip}
 
     <span class="col-actions">${mv}<button type="button" class="danger-button del">Delete</button></span></summary>
 
@@ -620,6 +626,67 @@ function cardEl(sec, it, idx, n) {
 
 }
 
+/* ---------- Results tab: a summary of every college decision ---------- */
+
+const RESULT_GROUPS = [
+  ['committed', 'Committed', ['Committed']],
+  ['accepted', 'Accepted', ['Accepted']],
+  ['waitlisted', 'Waitlisted', ['Waitlisted']],
+  ['denied', 'Denied', ['Denied']],
+  ['awaiting', 'Awaiting decision', ['Submitted']],
+  ['pending', 'Not submitted yet', []]
+];
+
+function resultGroupOf(c) {
+  const g = RESULT_GROUPS.find(x => x[2].includes(c.status || ''));
+  return g ? g[0] : 'pending';
+}
+
+function nextCollegeDeadline(c) {
+  const d = collegeDeadline(c);
+  return d ? { l: collegePlan(c), d, n: daysUntil(d, getTodayDateString()) } : null;
+}
+
+function resultCardHtml(c) {
+  const group = resultGroupOf(c);
+  const cat = c.category && c.category !== 'Not set' ? `<span class="school-badge ${c.category.toLowerCase().replace(/\s+/g, '-')}">${escapeHtml(c.category)}</span>` : '';
+  const dl = nextCollegeDeadline(c);
+  const when = dl ? `${dl.l} deadline ${formatDueDate(dl.d)}${dl.n < 0 ? ' (passed)' : dl.n === 0 ? ' (today)' : ` (in ${plural(dl.n, 'day')})`}` : '';
+  const meta = [c.major ? `Intended major: ${c.major}` : '', when].filter(Boolean).join(' · ');
+  return `<button type="button" class="res-card" data-res-open="${escapeHtml(String(c.id))}">
+    <span class="res-main"><strong>${escapeHtml(c.name || 'Unnamed college')}</strong><span class="res-tags">${cat}<span class="res-status ${group}">${escapeHtml(c.status || 'No status')}</span></span>${meta ? `<small>${escapeHtml(meta)}</small>` : ''}</span>
+    <span class="res-go" aria-hidden="true">&#8250;</span>
+  </button>`;
+}
+
+function resultsTabHtml() {
+  const tabs = `<div class="col-tabs">${TABS.map(([k, l]) => `<button type="button" data-tab="${k}" class="${k === tab ? 'active' : ''}">${l}</button>`).join('')}</div>`;
+  const all = C.colleges;
+  if (!all.length) return `${tabs}<section class="ui-panel"><div class="panel-heading"><div class="panel-heading-main"><h2>Application Results</h2></div></div><div class="col-empty">No colleges yet. Add colleges in the Colleges tab to track their results here.</div></section>`;
+  const groups = {};
+  RESULT_GROUPS.forEach(([k]) => (groups[k] = []));
+  all.forEach(c => groups[resultGroupOf(c)].push(c));
+  const n = k => groups[k].length;
+  const accepted = n('accepted') + n('committed'), decided = accepted + n('waitlisted') + n('denied');
+  const submitted = decided + n('awaiting'), pct = Math.round(submitted / all.length * 100);
+  const tiles = [
+    ['Colleges', all.length], ['Submitted', submitted], ['Accepted', accepted], ['Waitlisted', n('waitlisted')], ['Denied', n('denied')], ['Awaiting decision', n('awaiting')], ['Not submitted', n('pending')]
+  ].map(([l, v]) => `<div class="res-stat"><span>${l}</span><b>${v}</b></div>`).join('');
+  const sections = RESULT_GROUPS.filter(([k]) => groups[k].length).map(([k, label]) => `<section class="res-group res-group-${k}">
+      <h3 class="res-h">${label} <span class="res-count">${groups[k].length}</span></h3>
+      <div class="res-list">${groups[k].map(resultCardHtml).join('')}</div>
+    </section>`).join('');
+  return `${tabs}
+    <section class="ui-panel">
+      <div class="panel-heading"><div class="panel-heading-main"><h2>Application Results</h2></div></div>
+      <p class="ai-note">A summary of every college decision. Change a college's Application status in the Colleges tab to update this page.</p>
+      <div class="res-stats">${tiles}</div>
+      <div class="res-progress"><div class="res-progress-top"><span>Applications submitted</span><b>${submitted} of ${all.length}</b></div><div class="col-track"><div class="col-fill" style="--p:${pct / 100}"></div></div></div>
+      <p class="ai-foot">${decided} of ${plural(submitted, 'submitted application')} ${submitted === 1 ? 'has' : 'have'} a decision.</p>
+      ${sections}
+    </section>`;
+}
+
 function renderCollege() {
 
   const root = $('#college-root'), s = S[tab];
@@ -629,6 +696,8 @@ function renderCollege() {
   markSide();
 
   if (tab === 'gpa') { root.innerHTML = `<div class="col-tabs" style="margin-top:0">${TABS.map(([k, l]) => `<button type="button" data-tab="${k}" class="${k === tab ? 'active' : ''}">${l}</button>`).join('')}</div>`; return; }
+
+  if (tab === 'results') { root.innerHTML = resultsTabHtml(); return; }
 
   if (tab === 'ai') { root.innerHTML = aiTabHtml(); paintAiResult(); return; }
 
@@ -657,6 +726,11 @@ root.addEventListener('click', e => {
   const t = e.target.closest('[data-tab]');
 
   if (t) { tab = t.dataset.tab; renderCollege(); return; }
+
+  /* Results cards jump to that college in the College List and open its card. */
+  const resOpen = e.target.closest('[data-res-open]');
+
+  if (resOpen) { tab = 'colleges'; open.add(String(resOpen.dataset.resOpen)); renderCollege(); return; }
 
   const secEl = e.target.closest('[data-sec]'); if (!secEl) return;
 
@@ -718,11 +792,14 @@ function onEdit(e) {
 
   }
 
-  if (sec === 'colleges' && k === 'category') { open.add(String(it.id)); renderCollege(); updateDerived(); return; }
+  /* These fields change the header chips, the checklist or the sort order, so redraw the list but keep open cards open. */
+  if (sec === 'colleges' && ['category', 'plan', 'supplements', 'status'].includes(k)) { open.add(String(it.id)); renderCollege(); updateDerived(); return; }
 
   s.f.filter(f => f.c).forEach(f => { const c = $(`[data-wc="${f.k}"]`, card); if (c) { c.textContent = countText(it, f); c.classList.toggle('over', !!isOver(it, f)); } });
 
-  $('.col-title', card).textContent = s.t(it); $('.col-sum', card).textContent = s.s(it) || '';
+  $('.col-title', card).textContent = s.t(it);
+  const sum = $('.col-sum', card);
+  if (sum) { sum.textContent = sec === 'colleges' ? (it.status || 'No status') : (s.s(it) || ''); if (sec === 'colleges') sum.className = `col-sum res-status ${resultGroupOf(it)}`; }
 
   updateDerived();
 
@@ -910,7 +987,7 @@ const NAV = {
   dashboard: [['Weekly Priorities', 'scroll:#priority'], ['Class Schedule', 'scroll:#class-schedule'], ['Daily Tasks', 'scroll:#task-panel'], ['Homework Tracker', 'scroll:#homework']],
   gym: [['Today’s Workout', 'scroll:#gym-hero'], ['Weekly Progress', 'scroll:#gym-week'], ['Workout Calendar', 'scroll:#gym-cal-panel'], ['Weight Tracking', 'scroll:#gym-weight'], ['My Workouts', 'scroll:#gym-editor']],
   admissions: [['AI settings', 'scroll:#admissions-ai'], ['Application materials', 'scroll:#admissions-docs'], ['Applicant profile', 'scroll:#admissions-profile']],
-  college: [['College List', 'tab:colleges'], ['Activities', 'tab:activities'], ['Honors', 'tab:honors'], ['Essays', 'tab:essays'], ['Recommendations', 'tab:recs'], ['Documents', 'tab:docs'], ['AI Review', 'tab:ai'], ['Academics', 'tab:gpa'],
+  college: [['College List', 'tab:colleges'], ['Results', 'tab:results'], ['Activities', 'tab:activities'], ['Honors', 'tab:honors'], ['Essays', 'tab:essays'], ['Recommendations', 'tab:recs'], ['Documents', 'tab:docs'], ['AI Review', 'tab:ai'], ['Academics', 'tab:gpa'],
 
     ['Freshman Year', 'tab:gpa:q1', 1], ['Sophomore Year', 'tab:gpa:q2', 1], ['Junior Year', 'tab:gpa:q3', 1], ['Senior Year', 'tab:gpa:q4', 1]]
 

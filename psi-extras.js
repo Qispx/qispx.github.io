@@ -231,24 +231,28 @@
     cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); cv.style.width = w + 'px'; cv.style.height = h + 'px';
     const ctx = cv.getContext('2d'); ctx.scale(dpr, dpr);
     const parts = [];
+    const piece = (px, py, vx, vy) => parts.push({
+      x: px, y: py, vx, vy,
+      w: 5 + Math.random() * 5, h: 3 + Math.random() * 4,
+      rot: Math.random() * 6.3, vr: (Math.random() - 0.5) * 0.32,
+      tilt: Math.random() * 6.3, vt: (Math.random() - 0.5) * 0.24,
+      color: CONFETTI_COLORS[parts.length % CONFETTI_COLORS.length]
+    });
     const add = (px, py, count, speed, dir, spread, lift) => {
       for (let i = 0; i < count; i++) {
         const a = dir + (Math.random() - 0.5) * spread, s = speed * (0.35 + Math.random() * 0.85);
-        parts.push({
-          x: px, y: py, vx: Math.cos(a) * s, vy: Math.sin(a) * s - lift,
-          w: 5 + Math.random() * 5, h: 3 + Math.random() * 4,
-          rot: Math.random() * 6.3, vr: (Math.random() - 0.5) * 0.32,
-          tilt: Math.random() * 6.3, vt: (Math.random() - 0.5) * 0.24,
-          color: CONFETTI_COLORS[i % CONFETTI_COLORS.length]
-        });
+        piece(px, py, Math.cos(a) * s, Math.sin(a) * s - lift);
       }
     };
-    add(x, y, big ? 90 : 55, big ? 11 : 9, -Math.PI / 2, Math.PI * 2, big ? 2 : 0);
+    /* Full-screen rain across the whole width, then a burst at the trigger and, for big wins, two corner cannons. */
+    const rain = big ? 90 : 65;
+    for (let i = 0; i < rain; i++) piece(Math.random() * w, -16 - Math.random() * h * 0.35, (Math.random() - 0.5) * 1.6, 1.2 + Math.random() * 2.2);
+    add(x, y, big ? 80 : 50, big ? 11 : 9, -Math.PI / 2, Math.PI * 2, big ? 2 : 0);
     if (big) {
       add(0, h * 0.72, 50, 17, -Math.PI / 3, 0.5, 0);        // bottom-left corner, aimed up and right
       add(w, h * 0.72, 50, 17, -Math.PI * 2 / 3, 0.5, 0);    // bottom-right corner, aimed up and left
     }
-    const t0 = performance.now(), life = big ? 3200 : 2200;
+    const t0 = performance.now(), life = big ? 3400 : 2600;
     let last = t0;
     const frame = now => {
       const k = Math.min(3, (now - last) / 16.67); last = now;
